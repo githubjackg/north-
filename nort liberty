@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Slurpee Quest: North Liberty Chaos</title>
+<style>
+body {
+  margin: 0;
+  background: radial-gradient(circle, #60a5fa, #1e3a8a);
+  font-family: "Comic Sans MS", system-ui;
+  overflow: hidden;
+}
+canvas {
+  display: block;
+  margin: auto;
+  background: #93c5fd;
+  border: 8px solid #000;
+}
+</style>
+</head>
+<body>
+
+<canvas id="game" width="960" height="540"></canvas>
+
+<script>
+/* ================= CORE ================= */
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+
+const GRAVITY = 0.8;
+const FLOOR = 440;
+
+let gameState = "story"; // story, play, win, dead
+let level = "house";
+let cameraX = 0;
+
+/* ================= PLAYER ================= */
+const player = {
+  x: 100,
+  y: 100,
+  w: 34,
+  h: 48,
+  vx: 0,
+  vy: 0,
+  speed: 5,
+  jump: -14,
+  grounded: false,
+  hp: 6,
+  facing: 1,
+  attacking: false
+};
+
+/* ================= INPUT ================= */
+const keys = {};
+window.addEventListener("keydown", e => keys[e.key.toLowerCase()] = true);
+window.addEventListener("keyup", e => keys[e.key.toLowerCase()] = false);
+
+/* ================= GAME DATA ================= */
+let inventory = {
+  goldKey: false,
+  bathroomKey: false,
+  slurpee: false
+};
+
+let platforms = [];
+let enemies = [];
+let items = [];
+let dialog = "";
+let dialogTimer = 0;
+
+/* ================= LEVEL LOADERS ================= */
+function loadHouse() {
+  level = "house";
+  platforms = [
+    {x:0,y:FLOOR,w:2000,h:100},
+    {x:300,y:360,w:120,h:20}
+  ];
+  enemies = [];
+  items = [{type:"goldKey",x:500,y:320}];
+  dialog = "Mom's gone. Time to escape the house.";
+  dialogTimer = 240;
+}
+
+function loadNorthLiberty() {
+  level = "north";
+  platforms = [
+    {x:0,y:FLOOR,w:3000,h:100},
+    {x:400,y:360,w:120,h:20},
+    {x:900,y:330,w:120,h:20}
+  ];
+  enemies = [];
+  for(let i=0;i<6;i++){
+    enemies.push({x:600+i*200,y:400,w:30,h:30,hp:3,dir:1});
+  }
+  enemies.push({x:1600,y:380,w:60,h:60,hp:8,boss:true});
+  items = [{type:"bathroomKey",x:1900,y:380}];
+  dialog = "North Liberty smells like danger… and poop.";
+  dialogTimer = 240;
+}
+
+function load711() {
+  level = "711";
+  platforms = [
+    {x:0,y:FLOOR,w:1600,h:100}
+  ];
+  enemies = [];
+  items = [{type:"slurpee",x:1200,y:380}];
+  dialog = "One last stop. Double cup destiny.";
+  dialogTimer = 240;
+}
+
+/* ================= START ================= */
+loadHouse();
+
+/* ================= HELPERS ================= */
+function collide(a,b){
+  return a.x < b.x+b.w && a.x+a.w > b.x && a.y < b.y+b.h && a.y+a.h > b.y;
+}
+
+/* ================= UPDATE ================= */
+function update(){
+  if(gameState !== "play") return;
+
+  // Movement
+  player.vx = 0;
+  if(keys["a"]) { player.vx = -player.speed; player.facing = -1; }
+  if(keys["d"]) { player.vx = player.speed; player.facing = 1; }
+  if((keys["w"] || keys[" "]) && player.grounded){
+    player.vy = player.jump;
+    player.grounded = false;
+  }
+
+  player.vy += GRAVITY;
+  player.x += player.vx;
+  player.y += player.vy;
+
+  // Platforms
+  player.grounded = false;
+  platforms.forEach(p=>{
+    if(collide(player,p)){
+      if(player.vy > 0){
+        player.y = p.y - player.h;
+        player.vy = 0;
+        player.grounded = true;
+      }
+    }
+  });
+
+  // Attack
+  player.attacking = keys["j"];
+  if(player.attacking){
+    enemies.forEach(e=>{
+      if(Math.abs(player.x - e.x) < 50){
+        e.hp--;
+      }
+    });
+  }
+
+  // Enemies
+  enemies.forEach(e=>{
+    if(e.boss){
+      e.x += Math.sin(Date.now()/500)*2;
+    } else {
+      e.x += e.dir*1.5;
+      if(Math.random()<0.01) e.dir*=-1;
+    }
+    if(collide(player,e)){
+      player.hp -= 0.03;
+    }
+  });
+  enemies = enemies.filter(e=>e.hp>0);
+
+  // Items
+  items.forEach((it,i)=>{
+    if(collide(player,{x:it.x,y:it.y,w:20,h:20})){
+      inventory[it.type]=true;
+      items.splice(i,1);
+    }
+  });
+
+  // Transitions
+  if(level==="house" && inventory.goldKey && player.x>1800){
+    loadNorthLiberty();
+    player.x=100;
+  }
+  if(level==="north" && inventory.bathroomKey && player.x>2800){
+    load711();
+    player.x=100;
+  }
+  if(level==="711" && inventory.slurpee){
+    gameState="win";
+  }
+
+  if(player.hp<=0) gameState="dead";
+
+  cameraX = Math.max(0, player.x-300);
+  if(dialogTimer>0) dialogTimer--;
+}
+
+/* ================= DRAW ================= */
+function draw(){
+  ctx.clearRect(0,0,canvas.width,canvas.height);
+  ctx.save();
+  ctx.translate(-cameraX,0);
+
+  // Backgrounds
+  if(level==="house") ctx.fillStyle="#fde68a";
+  if(level==="north") ctx.fillStyle="#86efac";
+  if(level==="711") ctx.fillStyle="#fecaca";
+  ctx.fillRect(cameraX,0,2000,540);
+
+  // Platforms
+  ctx.fillStyle="#000";
+  platforms.forEach(p=>ctx.fillRect(p.x,p.y,p.w,p.h));
+
+  // Player
+  ctx.fillStyle="#2563eb";
+  ctx.fillRect(player.x,player.y,player.w,player.h);
+
+  // Enemies
+  ctx.fillStyle="#78350f";
+  enemies.forEach(e=>ctx.fillRect(e.x,e.y,e.w,e.h));
+
+  // Items
+  items.forEach(it=>{
+    ctx.fillStyle = it.type==="slurpee" ? "#ec4899" :
+                    it.type==="bathroomKey" ? "#0ea5e9" : "gold";
+    ctx.fillRect(it.x,it.y,20,20);
+  });
+
+  ctx.restore();
+
+  // UI
+  ctx.fillStyle="#000";
+  ctx.fillText("HP: "+Math.ceil(player.hp),20,20);
+  ctx.fillText("Inventory: "+Object.keys(inventory).filter(k=>inventory[k]).join(", "),20,40);
+
+  if(dialogTimer>0){
+    ctx.fillStyle="rgba(255,255,255,0.9)";
+    ctx.fillRect(100,60,760,60);
+    ctx.fillStyle="#000";
+    ctx.fillText(dialog,120,100);
+  }
+
+  if(gameState==="win"){
+    ctx.fillStyle="#000";
+    ctx.font="40px Comic Sans MS";
+    ctx.fillText("YOU WON THE DOUBLE CUP 🥤",180,260);
+    ctx.font="20px Comic Sans MS";
+    ctx.fillText("Press R to play again",360,300);
+  }
+
+  if(gameState==="dead"){
+    ctx.fillStyle="#000";
+    ctx.font="40px Comic Sans MS";
+    ctx.fillText("YOU DIED 💀",380,260);
+    ctx.font="20px Comic Sans MS";
+    ctx.fillText("Press R to retry",390,300);
+  }
+}
+
+/* ================= LOOP ================= */
+function loop(){
+  if(gameState==="story"){
+    gameState="play";
+  }
+  if(keys["r"] && (gameState==="win"||gameState==="dead")){
+    location.reload();
+  }
+  update();
+  draw();
+  requestAnimationFrame(loop);
+}
+loop();
+</script>
+
+</body>
+</html>
